@@ -243,20 +243,21 @@ class _NPUClient:
                      enable_thinking=False, seed=None, backend="npu"):
         """文本生成，返回 {text, tokens, secs, device, model}。
         backend: "npu" (default)、"strata" (本地 Qwen3.8-Flash-Next) 或 "ninfer" (本地 AI蛮子 ninfer 引擎)。"""
+        # npu_service 只实现 NPU 本地推理；strata/nemotron/ninfer 走各自的 HTTP 端点
+        name = str(backend).lower()
+        if not name.startswith("npu"):
+            for prefix, fn in (("strata", _bsai_strata_http),
+                               ("nemotron", _bsai_nemotron_http),
+                               ("ninfer", _bsai_ninfer_http)):
+                if name.startswith(prefix):
+                    return fn(prompt, max_new_tokens, temperature, top_p, enable_thinking)
+            return {"text": "", "error": "unsupported backend: %s" % backend}
         if not _ensure_service():
-            # Fallback: 即使 NPU service offline，strata/nemotron/ninfer 后端也直接 HTTP
-            if str(backend).lower().startswith("strata"):
-                return _bsai_strata_http(prompt, max_new_tokens, temperature, top_p, enable_thinking)
-            if str(backend).lower().startswith("nemotron"):
-                return _bsai_nemotron_http(prompt, max_new_tokens, temperature, top_p, enable_thinking)
-            if str(backend).lower().startswith("ninfer"):
-                return _bsai_ninfer_http(prompt, max_new_tokens, temperature, top_p, enable_thinking)
             return {"text": "", "error": "NPU service offline"}
         if _direct and _svc is not None:
             return _svc.llm_generate(prompt, max_new_tokens=max_new_tokens,
                                      temperature=temperature, top_p=top_p,
-                                     enable_thinking=enable_thinking, seed=seed,
-                                     backend=backend)
+                                     enable_thinking=enable_thinking, seed=seed)
         r = _http_post("/llm_generate", {
             "prompt": prompt, "max_new_tokens": int(max_new_tokens),
             "temperature": float(temperature), "top_p": float(top_p),
